@@ -1,0 +1,18 @@
+name: GuestGuard
+version: '${project.version}'
+main: dev.community.guestguard.GuestGuard
+api-version: '1.21'
+description: New players are guests until an admin approves them, then they go through a trial period.
+
+commands:
+  guest:
+    description: Manage guests, trial players and members
+    usage: /guest <approve|member|revoke|info|list|status|reload> [player]
+
+permissions:
+  guestguard.admin:
+    description: Can approve, promote and revoke players
+    default: op
+  guestguard.trusted:
+    description: Never treated as guest or trial player (admins/mods)
+    default: op

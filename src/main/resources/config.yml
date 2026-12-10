@@ -1,0 +1,87 @@
+# GuestGuard configuration
+#
+# Ranks:
+#   GUEST  - everyone who has not been approved yet
+#   TRIAL  - approved with /guest approve, limited rights until enough playtime
+#   MEMBER - full rights (/guest member, or automatically after the trial)
+
+guest:
+  no-hunger: true
+  no-damage: true
+  mobs-ignore-guests: true     # they take no damage anyway, and can't lure mobs to others
+
+  # What guests may right-click
+  allowed:
+    doors: true
+    trapdoors: true
+    fence-gates: true
+    buttons: true
+    levers: true
+    pressure-plates: true
+    beds: false                # setting a spawn point
+    crafting-table: true
+
+  open-containers: false       # chests, barrels, furnaces, shulkers ...
+  drop-items: false
+  pick-up-items: false
+  attack-entities: false       # players and animals
+  projectiles: false           # bows, snowballs, ender pearls, eggs, tridents ...
+  interact-with-entities: false  # item frames, armor stands, riding, trading, shearing ...
+
+  # Commands guests may use (without /). Empty list = all allowed.
+  allowed-commands:
+    - msg
+    - tell
+    - w
+    - r
+    - help
+    - rules
+    - spawn
+    - list
+    - guest              # so they can use /guest status
+
+  chat-cooldown-seconds: 3     # 0 = off
+  tab-prefix: "<gray>[Guest] </gray>"
+
+trial:
+  enabled: true                # false = /guest approve makes players full members right away
+  required-playtime-hours: 5   # automatic promotion to MEMBER after this much playtime
+  tab-prefix: "<aqua>[Trial] </aqua>"
+
+  # Trial players can't place or use these items
+  banned-items:
+    - TNT
+    - TNT_MINECART
+    - LAVA_BUCKET
+    - FLINT_AND_STEEL
+    - FIRE_CHARGE
+    - END_CRYSTAL
+    - RESPAWN_ANCHOR
+    - WITHER_SKELETON_SKULL
+    - HOPPER_MINECART
+
+  # Trial players can only open/break containers they placed themselves.
+  # Containers placed by trial players and members get an owner tag.
+  # Containers that existed before the plugin have no owner and count as foreign.
+  protect-foreign-containers: true
+  allow-pvp: false
+  protect-pets-and-villagers: true   # no hurting other people's tamed animals or villagers
+
+world:
+  # Sets the gamerule reducedDebugInfo in every world, which hides coordinates in F3.
+  # This affects ALL players (including admins). false = the plugin does not touch the gamerule.
+  hide-coordinates: true
+
+messages:
+  guest-join: "<yellow>Welcome! You are currently a <gold>guest</gold>. An admin has to approve you before you can build.</yellow>"
+  admin-guest-join: "<gray>[GuestGuard] <yellow>{name}</yellow> joined as a guest. <click:suggest_command:'/guest approve {name}'><green>[Approve]</green></click></gray>"
+  not-allowed: "<red>You can't do that as a guest.</red>"
+  command-blocked: "<red>Guests can't use this command.</red>"
+  chat-cooldown: "<red>Please wait a moment before writing again.</red>"
+  approved-trial: "<green>You have been approved! You are now on a trial period for <white>{hours}h</white> of playtime. Until then some items are blocked and you can only open your own chests.</green>"
+  approved-member: "<green>You have been approved as a full member. Have fun!</green>"
+  trial-finished: "<green>Your trial period is over – you are now a full member!</green>"
+  revoked: "<red>Your approval was revoked. You are a guest again.</red>"
+  trial-banned-item: "<red>This item is blocked during your trial period.</red>"
+  trial-foreign-container: "<red>This container isn't yours. During your trial you can only use your own.</red>"
+  trial-no-pvp: "<red>You can't attack that during your trial period.</red>"
