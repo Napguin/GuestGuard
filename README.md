@@ -84,3 +84,7 @@ The jar ends up in `target/`.
 
 - [CoreProtect](https://www.spigotmc.org/resources/coreprotect.8631/) to look up and roll back griefing
 - [LuckPerms](https://luckperms.net/) to give moderators `guestguard.admin`
+
+## License
+
+[MIT](LICENSE)
