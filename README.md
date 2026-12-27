@@ -35,14 +35,16 @@ Each restriction can be switched on or off in `config.yml`.
 - Configurable list of banned items (TNT, lava bucket, flint and steel, end crystals, wither skulls …)
 - Can only open and break containers they placed themselves. Containers placed by trial players and members get an owner tag; containers that existed before the plugin count as foreign.
 - Can't place a chest next to someone else's chest (it would merge into a double chest)
-- Can't place a hopper under someone else's container
+- Can't place a hopper under someone else's container, or a hopper or dropper that feeds into one
+- Can't destroy minecarts or boats with a chest
+- Their dispensers don't fire banned items, and they can't blow up beds or respawn anchors
 - No PvP, can't hurt other people's pets or villagers
 - Automatically promoted to member after the configured playtime (default 5 hours), checked every minute
 - `[Trial]` prefix in the tab list
 
 ## Admin menu
 
-`/guest gui` opens a menu where admins can approve, promote and revoke players and change most settings.
+`/guest gui` opens a menu where admins can approve, promote and revoke players and, with `guestguard.settings`, change most settings.
 Changes are saved to `config.yml` and apply immediately. Lists such as banned items and allowed commands are edited in the file.
 
 ## Creeper protection
@@ -66,13 +68,14 @@ This applies to **all players**, including admins. Switching it off in the menu 
 | `/guest revoke <player>` | `guestguard.admin` | Back to guest |
 | `/guest info <player>` | `guestguard.admin` | Rank and remaining trial time |
 | `/guest list` | `guestguard.admin` | Members, trial players and online guests |
-| `/guest reload` | `guestguard.admin` | Reloads config and player data |
+| `/guest reload` | `guestguard.admin` + `guestguard.settings` | Reloads config and player data |
 
 ## Permissions
 
 | Permission | Default | Description |
 |-----------|---------|-------------|
 | `guestguard.admin` | op | Use the admin subcommands |
+| `guestguard.settings` | op | Change settings in the menu and use `/guest reload` (also needs `guestguard.admin`) |
 | `guestguard.trusted` | op | Never treated as guest or trial player |
 
 ## Installation
@@ -82,6 +85,13 @@ This applies to **all players**, including admins. Switching it off in the menu 
 3. Adjust `plugins/GuestGuard/config.yml` and run `/guest reload`.
 
 Approved players are stored in `plugins/GuestGuard/players.yml`.
+If a file contains a typo and can't be read, `/guest reload` leaves everything as it is. On a server start a copy is kept as `<file>.broken-<time>`.
+
+## Security notes
+
+- Keep `online-mode=true`, or use a proxy that verifies accounts. Otherwise anyone can join under an admin's name.
+- Restart the server to update the plugin instead of reloading plugins.
+- Trial players can still break normal blocks and take items from item frames, armor stands and lecterns. Use CoreProtect for that.
 
 ## Building
 
@@ -94,7 +104,7 @@ The jar ends up in `target/`.
 ## Recommended alongside
 
 - [CoreProtect](https://www.spigotmc.org/resources/coreprotect.8631/) to look up and roll back griefing
-- [LuckPerms](https://luckperms.net/) to give moderators `guestguard.admin`
+- [LuckPerms](https://luckperms.net/) to give moderators `guestguard.admin` (without `guestguard.settings` they can manage players but not switch protections off)
 
 ## License
 

@@ -2,8 +2,6 @@ package dev.community.guestguard;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
-import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
-import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Bukkit;
 import org.bukkit.GameRule;
 import org.bukkit.Material;
@@ -15,19 +13,27 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.TileState;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.entity.Tameable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
@@ -38,6 +44,8 @@ public class GuestGuard extends JavaPlugin implements Listener {
 
     public static final String PERM_TRUSTED = "guestguard.trusted";
     public static final String PERM_ADMIN = "guestguard.admin";
+    /** Needed on top of PERM_ADMIN to change settings, so moderators can approve players only. */
+    public static final String PERM_SETTINGS = "guestguard.settings";
     public static final String HIDE_COORDINATES = "world.hide-coordinates";
     private static final long TICKS_PER_HOUR = 20L * 60 * 60;
 
@@ -49,13 +57,17 @@ public class GuestGuard extends JavaPlugin implements Listener {
     private final MiniMessage mm = MiniMessage.miniMessage();
     private NamespacedKey ownerKey;
     private File dataFile;
+    private File configFile;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        configFile = new File(getDataFolder(), "config.yml");
+        if (isBroken(configFile)) backUpBroken(configFile);
         addNewConfigKeys();
         ownerKey = new NamespacedKey(this, "owner");
         dataFile = new File(getDataFolder(), "players.yml");
+        if (isBroken(dataFile)) backUpBroken(dataFile);
         load();
         loadBannedItems();
 
@@ -76,6 +88,17 @@ public class GuestGuard extends JavaPlugin implements Listener {
         // Check every minute whether trial players have played long enough
         Bukkit.getScheduler().runTaskTimer(this, this::checkTrials, 20L * 60, 20L * 60);
         getLogger().info(players.size() + " approved players loaded.");
+        if (!Bukkit.getOnlineMode()) {
+            getLogger().warning("online-mode is off: unless a proxy verifies the accounts, anyone can join under an admin's name!");
+        }
+    }
+
+    @Override
+    public void onDisable() {
+        // Without the plugin nobody blocks clicks any more, so the icons could be taken out
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (topInventory(p) != null && topInventory(p).getHolder() instanceof Menu) p.closeInventory();
+        }
     }
 
     // ---------------------------------------------------------------- Ranks
@@ -140,6 +163,7 @@ public class GuestGuard extends JavaPlugin implements Listener {
         Player online = op.getPlayer();
         if (existed && online != null) {
             refresh(online);
+            dropAccess(online);
             online.sendMessage(msg("revoked", online.getName()));
         }
         return existed;
@@ -150,7 +174,21 @@ public class GuestGuard extends JavaPlugin implements Listener {
         players.put(op.getUniqueId(), new Entry(name, rank, System.currentTimeMillis(), playtime(op)));
         save();
         Player online = op.getPlayer();
-        if (online != null) refresh(online);
+        if (online != null) {
+            refresh(online);
+            if (rank != Rank.MEMBER) dropAccess(online);
+        }
+    }
+
+    /** After losing rights: containers that are already open would otherwise stay usable. */
+    private void dropAccess(Player p) {
+        Inventory top = topInventory(p);
+        if (top != null && !(top.getHolder() instanceof Menu)) p.closeInventory();
+        if (isGuest(p)) p.leaveVehicle();
+    }
+
+    private static Inventory topInventory(Player p) {
+        return p.getOpenInventory().getTopInventory();
     }
 
     // ---------------------------------------------------------------- Trial / playtime
@@ -213,12 +251,10 @@ public class GuestGuard extends JavaPlugin implements Listener {
 
     public Component msg(String key, String name) {
         String raw = getConfig().getString("messages." + key, key)
-                .replace("{name}", "<name>")
-                .replace("{hours}", "<hours>");
-        TagResolver tags = TagResolver.resolver(
-                Placeholder.unparsed("name", name),
-                Placeholder.unparsed("hours", trimNumber(trialHours())));
-        return mm.deserialize(raw, tags);
+                // Inserted directly so it also works inside click commands; anything that could be a tag is removed
+                .replace("{name}", name.replaceAll("[^A-Za-z0-9_.*+-]", "_"))
+                .replace("{hours}", trimNumber(trialHours()));
+        return mm.deserialize(raw);
     }
 
     static String trimNumber(double d) {
@@ -240,9 +276,18 @@ public class GuestGuard extends JavaPlugin implements Listener {
     }
 
     public boolean isOwnedBy(Block b, UUID uuid) {
-        if (!(b.getState(false) instanceof TileState ts)) return false;
-        String owner = ts.getPersistentDataContainer().get(ownerKey, PersistentDataType.STRING);
-        return uuid.toString().equals(owner);
+        return uuid.toString().equals(ownerOf(b));
+    }
+
+    /** True if the container was placed by a player who is on trial. */
+    public boolean isOwnedByTrial(Block b) {
+        String owner = ownerOf(b);
+        return owner != null && rank(UUID.fromString(owner)) == Rank.TRIAL;
+    }
+
+    private String ownerOf(Block b) {
+        if (!(b.getState(false) instanceof TileState ts)) return null;
+        return ts.getPersistentDataContainer().get(ownerKey, PersistentDataType.STRING);
     }
 
     public Set<Material> bannedTrialItems() {
@@ -260,9 +305,12 @@ public class GuestGuard extends JavaPlugin implements Listener {
 
     // ---------------------------------------------------------------- Helpers
 
-    /** The entity behind an attack: the attacker itself or the shooter of a projectile. */
+    /** The entity behind an attack: shooter, thrower, whoever lit the TNT, the owner of a pet, or the attacker itself. */
     public static Entity sourceOf(Entity e) {
         if (e instanceof Projectile pr && pr.getShooter() instanceof Entity shooter) return shooter;
+        if (e instanceof AreaEffectCloud cloud && cloud.getSource() instanceof Entity thrower) return thrower;
+        if (e instanceof TNTPrimed tnt && tnt.getSource() != null) return tnt.getSource();
+        if (e instanceof Tameable pet && pet.getOwner() instanceof Player owner) return owner;
         return e;
     }
 
@@ -314,9 +362,35 @@ public class GuestGuard extends JavaPlugin implements Listener {
             y.set(base + "playtime-at-approval", e.playtimeAtApproval());
         });
         try {
-            y.save(dataFile);
+            // Write to a second file first, so a crash can't leave a half-written players.yml behind
+            Path temp = new File(getDataFolder(), "players.yml.tmp").toPath();
+            y.save(temp.toFile());
+            Files.move(temp, dataFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException ex) {
             getLogger().severe("Could not save players.yml: " + ex.getMessage());
+        }
+    }
+
+    private static boolean isBroken(File file) {
+        if (!file.exists()) return false;
+        try {
+            new YamlConfiguration().load(file);
+            return false;
+        } catch (IOException | InvalidConfigurationException ex) {
+            return true;
+        }
+    }
+
+    /** Keeps a copy of an unreadable file, because it is overwritten the next time something is saved. */
+    private void backUpBroken(File file) {
+        File copy = new File(getDataFolder(), file.getName() + ".broken-" + System.currentTimeMillis());
+        try {
+            Files.copy(file.toPath(), copy.toPath());
+            getLogger().severe(file.getName() + " contains an error and can't be read! Your version was saved as "
+                    + copy.getName() + ". Fix it and copy it back while the server is stopped.");
+        } catch (IOException ex) {
+            // Never overwrite the only copy
+            throw new IllegalStateException(file.getName() + " can't be read and could not be backed up", ex);
         }
     }
 
@@ -328,6 +402,8 @@ public class GuestGuard extends JavaPlugin implements Listener {
 
     /** Used by the menu: changes one setting, saves it and applies it right away. */
     public void changeSetting(String path, Object value) {
+        if (isBroken(configFile)) backUpBroken(configFile);
+        else readConfig(); // keep changes made in the file since the last reload
         getConfig().set(path, value);
         saveConfig();
         if (path.equals(HIDE_COORDINATES)) {
@@ -336,12 +412,20 @@ public class GuestGuard extends JavaPlugin implements Listener {
         Bukkit.getOnlinePlayers().forEach(this::refresh);
     }
 
-    public void reload() {
+    private void readConfig() {
         reloadConfig();
         getConfig().options().copyDefaults(true);
-        load();
         loadBannedItems();
+    }
+
+    /** Returns the name of the file that can't be read (then nothing is changed), or null if all went well. */
+    public String reload() {
+        if (isBroken(configFile)) return configFile.getName();
+        if (isBroken(dataFile)) return dataFile.getName();
+        readConfig();
+        load();
         Bukkit.getWorlds().forEach(this::applyGameRules);
         Bukkit.getOnlinePlayers().forEach(this::refresh);
+        return null;
     }
 }

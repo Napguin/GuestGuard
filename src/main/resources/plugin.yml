@@ -13,6 +13,9 @@ permissions:
   guestguard.admin:
     description: Can approve, promote and revoke players
     default: op
+  guestguard.settings:
+    description: Can change settings in the menu and reload the config (also needs guestguard.admin)
+    default: op
   guestguard.trusted:
     description: Never treated as guest or trial player (admins/mods)
     default: op

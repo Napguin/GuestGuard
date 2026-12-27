@@ -1,29 +1,40 @@
 package dev.community.guestguard;
 
 import org.bukkit.Material;
+import org.bukkit.Tag;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Container;
+import org.bukkit.block.data.Directional;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Tameable;
+import org.bukkit.entity.Vehicle;
 import org.bukkit.entity.Villager;
 import org.bukkit.entity.WanderingTrader;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.block.DoubleChest;
+import org.bukkit.event.vehicle.VehicleDamageEvent;
+import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
@@ -93,10 +104,10 @@ public final class TrialListener implements Listener {
         Block b = e.getBlockPlaced();
         Material m = b.getType();
         // A chest next to someone else's chest would merge into a double chest -> access to their items
-        if (m == Material.CHEST || m == Material.TRAPPED_CHEST) {
+        if (mergingChest(m)) {
             for (BlockFace f : SIDES) {
                 Block n = b.getRelative(f);
-                if (n.getType() == m && !plugin.isOwnedBy(n, p.getUniqueId())) {
+                if (mergingChest(n.getType()) && !plugin.isOwnedBy(n, p.getUniqueId())) {
                     e.setCancelled(true);
                     p.sendActionBar(plugin.msg("trial-foreign-container", p.getName()));
                     return;
@@ -104,7 +115,11 @@ public final class TrialListener implements Listener {
             }
         }
         // A hopper under someone else's container would drain it
-        if (m == Material.HOPPER && foreignContainer(b.getRelative(BlockFace.UP), p.getUniqueId())) {
+        boolean drains = m == Material.HOPPER && foreignContainer(b.getRelative(BlockFace.UP), p.getUniqueId());
+        // Pointing into someone else's dispenser would load it with banned items
+        boolean fills = (m == Material.HOPPER || m == Material.DROPPER) && b.getBlockData() instanceof Directional d
+                && foreignContainer(b.getRelative(d.getFacing()), p.getUniqueId());
+        if (drains || fills) {
             e.setCancelled(true);
             p.sendActionBar(plugin.msg("trial-foreign-container", p.getName()));
         }
@@ -119,7 +134,49 @@ public final class TrialListener implements Listener {
         }
     }
 
+    private static boolean mergingChest(Material m) {
+        return m.name().endsWith("CHEST") && m != Material.ENDER_CHEST; // includes newer types such as copper chests
+    }
+
+    /** Minecarts and boats with a chest drop their contents when destroyed. */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onVehicleDamage(VehicleDamageEvent e) {
+        if (foreignVehicle(e.getVehicle(), e.getAttacker())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onVehicleDestroy(VehicleDestroyEvent e) {
+        if (foreignVehicle(e.getVehicle(), e.getAttacker())) e.setCancelled(true);
+    }
+
+    private boolean foreignVehicle(Vehicle v, Entity attacker) {
+        if (attacker == null || !(v instanceof InventoryHolder) || !protectContainers()) return false;
+        if (!(GuestGuard.sourceOf(attacker) instanceof Player p) || !plugin.isTrial(p)) return false;
+        p.sendActionBar(plugin.msg("trial-foreign-container", p.getName()));
+        return true;
+    }
+
     // ---------------------------------------------------------------- Using items
+
+    /** Dispensers of trial players don't fire banned items such as TNT or lava. */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onDispense(BlockDispenseEvent e) {
+        if (banned(e.getItem()) && plugin.isOwnedByTrial(e.getBlock())) e.setCancelled(true);
+    }
+
+    /** Beds outside the overworld and respawn anchors outside the nether explode when used. */
+    @EventHandler(priority = EventPriority.LOW)
+    public void onExplosiveBlock(PlayerInteractEvent e) {
+        Block b = e.getClickedBlock();
+        if (b == null || e.getAction() != Action.RIGHT_CLICK_BLOCK || !trial(e.getPlayer())) return;
+        World.Environment env = b.getWorld().getEnvironment();
+        boolean bed = Tag.BEDS.isTagged(b.getType()) && (env == World.Environment.NETHER || env == World.Environment.THE_END);
+        boolean anchor = b.getType() == Material.RESPAWN_ANCHOR && env != World.Environment.NETHER;
+        if (bed || anchor) {
+            e.setUseInteractedBlock(Event.Result.DENY);
+            e.getPlayer().sendActionBar(plugin.msg("trial-banned-item", e.getPlayer().getName()));
+        }
+    }
 
     @EventHandler(priority = EventPriority.LOW)
     public void onInteract(PlayerInteractEvent e) {
@@ -175,6 +232,21 @@ public final class TrialListener implements Listener {
     }
 
     // ---------------------------------------------------------------- Combat
+
+    /** Potion effects such as poison are not damage by the thrower, so they need their own check. */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onSplash(PotionSplashEvent e) {
+        if (!(e.getPotion().getShooter() instanceof Player p) || !plugin.isTrial(p) || cfg().getBoolean("trial.allow-pvp")) return;
+        for (LivingEntity victim : e.getAffectedEntities()) {
+            if (victim instanceof Player && victim != p) e.setIntensity(victim, 0);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onCloud(AreaEffectCloudApplyEvent e) {
+        if (!(e.getEntity().getSource() instanceof Player p) || !plugin.isTrial(p) || cfg().getBoolean("trial.allow-pvp")) return;
+        e.getAffectedEntities().removeIf(victim -> victim instanceof Player && victim != p);
+    }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onAttack(EntityDamageByEntityEvent e) {

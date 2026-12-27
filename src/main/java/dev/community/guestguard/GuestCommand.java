@@ -83,8 +83,14 @@ public final class GuestCommand implements TabExecutor {
                 s.sendMessage(line("Guests online: ", guests, NamedTextColor.GOLD));
             }
             case "reload" -> {
-                plugin.reload();
-                s.sendMessage(text("GuestGuard reloaded.", NamedTextColor.GREEN));
+                if (!s.hasPermission(GuestGuard.PERM_SETTINGS)) {
+                    s.sendMessage(text("You don't have permission to change settings.", NamedTextColor.RED));
+                    return true;
+                }
+                String broken = plugin.reload();
+                s.sendMessage(broken == null
+                        ? text("GuestGuard reloaded.", NamedTextColor.GREEN)
+                        : text(broken + " contains an error. Nothing was changed, please fix the file first.", NamedTextColor.RED));
             }
             default -> s.sendMessage(text("Unknown subcommand. /guest <" + String.join("|", ADMIN_SUBS) + "|status>",
                     NamedTextColor.RED));

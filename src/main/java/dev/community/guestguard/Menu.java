@@ -82,8 +82,10 @@ public final class Menu implements InventoryHolder {
                 t -> openPlayers(plugin, admin, Rank.TRIAL, 0), "Players in their trial period");
         m.button(14, Material.EMERALD, "Members: " + m.playersOf(Rank.MEMBER).size(), NamedTextColor.GREEN,
                 t -> openPlayers(plugin, admin, Rank.MEMBER, 0), "Players with full rights");
-        m.button(16, Material.COMPARATOR, "Settings", NamedTextColor.YELLOW,
-                t -> openSettings(plugin, admin), "Switch restrictions on and off");
+        if (admin.hasPermission(GuestGuard.PERM_SETTINGS)) {
+            m.button(16, Material.COMPARATOR, "Settings", NamedTextColor.YELLOW,
+                    t -> openSettings(plugin, admin), "Switch restrictions on and off");
+        }
         admin.openInventory(m.inventory);
     }
 
@@ -150,6 +152,7 @@ public final class Menu implements InventoryHolder {
     }
 
     public static void openSettings(GuestGuard plugin, Player admin) {
+        if (!admin.hasPermission(GuestGuard.PERM_SETTINGS)) return;
         Menu m = new Menu(plugin, 4, "GuestGuard - Settings");
         m.drawSettings(admin);
         admin.openInventory(m.inventory);
@@ -161,6 +164,7 @@ public final class Menu implements InventoryHolder {
             boolean on = plugin.getConfig().getBoolean(toggle.path());
             button(slot++, toggle.icon(), toggle.label() + ": " + (on ? "ON" : "OFF"),
                     on ? NamedTextColor.GREEN : NamedTextColor.RED, t -> {
+                        if (lostSettingsRights(admin)) return;
                         plugin.changeSetting(toggle.path(), !on);
                         plugin.getLogger().info(admin.getName() + " set " + toggle.path() + " to " + !on);
                         drawSettings(admin);
@@ -169,6 +173,7 @@ public final class Menu implements InventoryHolder {
         double hours = plugin.trialHours();
         button(slot, Material.EXPERIENCE_BOTTLE, "Trial playtime: " + GuestGuard.trimNumber(hours) + "h",
                 NamedTextColor.YELLOW, t -> {
+                    if (lostSettingsRights(admin)) return;
                     double changed = Math.max(1, hours + (t.isRightClick() ? -1 : 1));
                     plugin.changeSetting("trial.required-playtime-hours", changed);
                     plugin.getLogger().info(admin.getName() + " set the trial playtime to " + changed + "h");
@@ -178,6 +183,12 @@ public final class Menu implements InventoryHolder {
     }
 
     // ---------------------------------------------------------------- Helpers
+
+    private static boolean lostSettingsRights(Player admin) {
+        if (admin.hasPermission(GuestGuard.PERM_SETTINGS)) return false;
+        admin.closeInventory();
+        return true;
+    }
 
     /** Guests: only online ones. Trial and members: everyone stored in players.yml. */
     private Map<UUID, String> playersOf(Rank rank) {

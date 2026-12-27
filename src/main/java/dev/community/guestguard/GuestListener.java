@@ -15,6 +15,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockReceiveGameEvent;
+import org.bukkit.event.block.EntityBlockFormEvent;
 import org.bukkit.event.block.SignChangeEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -30,12 +32,18 @@ import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
 
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Restrictions for players with rank GUEST. */
 public final class GuestListener implements Listener {
+
+    /** Commands that send text to others and therefore share the chat cooldown. */
+    private static final Set<String> MESSAGE_COMMANDS = Set.of(
+            "msg", "tell", "w", "whisper", "m", "t", "pm", "dm", "r", "reply", "me", "teammsg", "tm", "mail", "helpop");
 
     private final GuestGuard plugin;
     private final Map<UUID, Long> lastChat = new ConcurrentHashMap<>();
@@ -141,6 +149,18 @@ public final class GuestListener implements Listener {
             return;
         }
 
+        if (e.getAction() == Action.LEFT_CLICK_BLOCK) {
+            // Hitting is enough for some blocks, e.g. it teleports a dragon egg away
+            e.setCancelled(true);
+            deny(p);
+            return;
+        }
+        if (e.getAction() == Action.RIGHT_CLICK_AIR) {
+            // Clicking on water counts as air: boats, spawn eggs ...
+            e.setUseItemInHand(Event.Result.DENY);
+            return;
+        }
+
         if (e.getAction() == Action.RIGHT_CLICK_BLOCK && b != null) {
             // Never use the held item on blocks (buckets, flint and steel, bone meal, spawn eggs ...)
             e.setUseItemInHand(Event.Result.DENY);
@@ -149,6 +169,18 @@ public final class GuestListener implements Listener {
                 if (b.getType().isInteractable()) deny(p);
             }
         }
+    }
+
+    /** Frost walker boots turn water into ice. */
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onBlockForm(EntityBlockFormEvent e) {
+        if (guest(e.getEntity())) e.setCancelled(true);
+    }
+
+    /** Sculk sensors and shriekers don't hear guests, so they can't summon a warden. */
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onSculk(BlockReceiveGameEvent e) {
+        if (guest(e.getEntity())) e.setCancelled(true);
     }
 
     /** Safety net: block container inventories even if they are opened some other way. */
@@ -252,34 +284,46 @@ public final class GuestListener implements Listener {
         if (guest(e.getEntity()) && !cfg().getBoolean("guest.pick-up-items")) e.setCancelled(true);
     }
 
+    /** Arrows and tridents have their own pick-up event. */
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onArrowPickup(PlayerPickupArrowEvent e) {
+        if (guest(e.getPlayer()) && !cfg().getBoolean("guest.pick-up-items")) e.setCancelled(true);
+    }
+
     // ---------------------------------------------------------------- Chat / commands
+
+    /** True if the guest has to wait. Otherwise the waiting time starts again. */
+    private boolean onCooldown(Player p) {
+        long cooldownMs = cfg().getLong("guest.chat-cooldown-seconds") * 1000L;
+        if (cooldownMs <= 0) return false;
+        long now = System.currentTimeMillis();
+        Long last = lastChat.get(p.getUniqueId());
+        if (last != null && now - last < cooldownMs) {
+            p.sendMessage(plugin.msg("chat-cooldown", p.getName()));
+            return true;
+        }
+        lastChat.put(p.getUniqueId(), now);
+        return false;
+    }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent e) {
         if (!guest(e.getPlayer())) return;
         var allowed = cfg().getStringList("guest.allowed-commands");
-        if (allowed.isEmpty()) return;
-        String command = e.getMessage().substring(1).split(" ", 2)[0].toLowerCase();
+        String command = e.getMessage().substring(1).split(" ", 2)[0].toLowerCase(Locale.ROOT);
         int colon = command.indexOf(':');
         if (colon >= 0) command = command.substring(colon + 1); // minecraft:msg -> msg
-        if (!allowed.contains(command)) {
+        if (!allowed.isEmpty() && !allowed.contains(command)) {
             e.setCancelled(true);
             e.getPlayer().sendMessage(plugin.msg("command-blocked", e.getPlayer().getName()));
+        } else if (MESSAGE_COMMANDS.contains(command) && onCooldown(e.getPlayer())) {
+            e.setCancelled(true);
         }
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onChat(AsyncChatEvent e) {
         Player p = e.getPlayer();
-        long cooldownMs = cfg().getLong("guest.chat-cooldown-seconds") * 1000L;
-        if (cooldownMs <= 0 || !plugin.isGuest(p)) return;
-        long now = System.currentTimeMillis();
-        Long last = lastChat.get(p.getUniqueId());
-        if (last != null && now - last < cooldownMs) {
-            e.setCancelled(true);
-            p.sendMessage(plugin.msg("chat-cooldown", p.getName()));
-            return;
-        }
-        lastChat.put(p.getUniqueId(), now);
+        if (plugin.isGuest(p) && onCooldown(p)) e.setCancelled(true);
     }
 }
