@@ -7,7 +7,7 @@ description: New players are guests until an admin approves them, then they go t
 commands:
   guest:
     description: Manage guests, trial players and members
-    usage: /guest <approve|member|revoke|info|list|status|reload> [player]
+    usage: /guest <gui|approve|member|revoke|info|list|status|reload> [player]
 
 permissions:
   guestguard.admin:

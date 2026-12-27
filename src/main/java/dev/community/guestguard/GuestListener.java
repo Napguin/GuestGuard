@@ -154,7 +154,7 @@ public final class GuestListener implements Listener {
     /** Safety net: block container inventories even if they are opened some other way. */
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onInventoryOpen(InventoryOpenEvent e) {
-        if (!guest(e.getPlayer())) return;
+        if (!guest(e.getPlayer()) || e.getInventory().getHolder() instanceof Menu) return;
         switch (e.getInventory().getType()) {
             case CRAFTING, PLAYER, CREATIVE -> { }
             case WORKBENCH -> { if (!cfg().getBoolean("guest.allowed.crafting-table")) e.setCancelled(true); }

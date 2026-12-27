@@ -17,6 +17,7 @@ import org.bukkit.block.TileState;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
@@ -33,10 +34,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-public final class GuestGuard extends JavaPlugin implements Listener {
+public class GuestGuard extends JavaPlugin implements Listener {
 
     public static final String PERM_TRUSTED = "guestguard.trusted";
     public static final String PERM_ADMIN = "guestguard.admin";
+    public static final String HIDE_COORDINATES = "world.hide-coordinates";
     private static final long TICKS_PER_HOUR = 20L * 60 * 60;
 
     /** Stored data per approved player. playtimeAtApproval is in ticks. */
@@ -51,6 +53,7 @@ public final class GuestGuard extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        addNewConfigKeys();
         ownerKey = new NamespacedKey(this, "owner");
         dataFile = new File(getDataFolder(), "players.yml");
         load();
@@ -60,6 +63,8 @@ public final class GuestGuard extends JavaPlugin implements Listener {
         pm.registerEvents(this, this);
         pm.registerEvents(new GuestListener(this), this);
         pm.registerEvents(new TrialListener(this), this);
+        pm.registerEvents(new WorldListener(this), this);
+        pm.registerEvents(new MenuListener(this), this);
 
         GuestCommand cmd = new GuestCommand(this);
         getCommand("guest").setExecutor(cmd);
@@ -198,6 +203,12 @@ public final class GuestGuard extends JavaPlugin implements Listener {
             p.setFoodLevel(20);
             p.setSaturation(20f);
         }
+        if (r == Rank.GUEST && getConfig().getBoolean("guest.mobs-ignore-guests")) {
+            // Mobs that were already hunting the player would otherwise keep going
+            for (Entity e : p.getNearbyEntities(64, 64, 64)) {
+                if (e instanceof Mob mob && p.equals(mob.getTarget())) mob.setTarget(null);
+            }
+        }
     }
 
     public Component msg(String key, String name) {
@@ -210,7 +221,7 @@ public final class GuestGuard extends JavaPlugin implements Listener {
         return mm.deserialize(raw, tags);
     }
 
-    private static String trimNumber(double d) {
+    static String trimNumber(double d) {
         return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
     }
 
@@ -263,7 +274,7 @@ public final class GuestGuard extends JavaPlugin implements Listener {
     }
 
     private void applyGameRules(World w) {
-        if (getConfig().getBoolean("world.hide-coordinates")) {
+        if (getConfig().getBoolean(HIDE_COORDINATES)) {
             w.setGameRule(GameRule.REDUCED_DEBUG_INFO, true);
         }
     }
@@ -309,8 +320,25 @@ public final class GuestGuard extends JavaPlugin implements Listener {
         }
     }
 
+    /** Writes settings that are new in this version into an existing config.yml. */
+    private void addNewConfigKeys() {
+        getConfig().options().copyDefaults(true);
+        saveConfig();
+    }
+
+    /** Used by the menu: changes one setting, saves it and applies it right away. */
+    public void changeSetting(String path, Object value) {
+        getConfig().set(path, value);
+        saveConfig();
+        if (path.equals(HIDE_COORDINATES)) {
+            Bukkit.getWorlds().forEach(w -> w.setGameRule(GameRule.REDUCED_DEBUG_INFO, (Boolean) value));
+        }
+        Bukkit.getOnlinePlayers().forEach(this::refresh);
+    }
+
     public void reload() {
         reloadConfig();
+        getConfig().options().copyDefaults(true);
         load();
         loadBannedItems();
         Bukkit.getWorlds().forEach(this::applyGameRules);

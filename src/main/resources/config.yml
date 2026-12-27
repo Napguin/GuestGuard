@@ -71,6 +71,9 @@ world:
   # Sets the gamerule reducedDebugInfo in every world, which hides coordinates in F3.
   # This affects ALL players (including admins). false = the plugin does not touch the gamerule.
   hide-coordinates: true
+  # Creepers no longer destroy blocks, item frames or armor stands, no matter who triggered them.
+  # They still hurt players. Creepers hunting or ignited by a guest don't explode at all.
+  prevent-creeper-block-damage: true
 
 messages:
   guest-join: "<yellow>Welcome! You are currently a <gold>guest</gold>. An admin has to approve you before you can build.</yellow>"

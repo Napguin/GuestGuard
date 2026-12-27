@@ -40,16 +40,27 @@ Each restriction can be switched on or off in `config.yml`.
 - Automatically promoted to member after the configured playtime (default 5 hours), checked every minute
 - `[Trial]` prefix in the tab list
 
+## Admin menu
+
+`/guest gui` opens a menu where admins can approve, promote and revoke players and change most settings.
+Changes are saved to `config.yml` and apply immediately. Lists such as banned items and allowed commands are edited in the file.
+
+## Creeper protection
+
+- Mobs ignore guests, and a creeper that hunts or was ignited by a guest doesn't explode
+- With `world.prevent-creeper-block-damage: true` creepers don't destroy blocks, item frames or armor stands for anyone. They still hurt players.
+
 ## Hidden coordinates
 
 With `world.hide-coordinates: true` the plugin sets the gamerule `reducedDebugInfo` in every world, which hides coordinates in F3.
-This applies to **all players**, including admins. Setting it back to `false` does not reset the gamerule; run `/gamerule reducedDebugInfo false` in each world.
+This applies to **all players**, including admins. Switching it off in the menu resets the gamerule. After editing the file by hand, run `/gamerule reducedDebugInfo false` in each world.
 
 ## Commands
 
 | Command | Permission | Description |
 |---------|-----------|-------------|
 | `/guest status` | everyone | Shows your own rank and remaining trial time |
+| `/guest gui` | `guestguard.admin` | Opens the admin menu |
 | `/guest approve <player>` | `guestguard.admin` | Starts the trial (or makes a member if trials are disabled) |
 | `/guest member <player>` | `guestguard.admin` | Full member right away |
 | `/guest revoke <player>` | `guestguard.admin` | Back to guest |

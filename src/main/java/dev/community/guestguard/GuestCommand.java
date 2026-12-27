@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 
 public final class GuestCommand implements TabExecutor {
 
-    private static final List<String> ADMIN_SUBS = List.of("approve", "member", "revoke", "info", "list", "reload");
+    private static final List<String> ADMIN_SUBS = List.of("gui", "approve", "member", "revoke", "info", "list", "reload");
 
     private final GuestGuard plugin;
 
@@ -29,7 +29,7 @@ public final class GuestCommand implements TabExecutor {
 
         if (sub.equals("status")) {
             if (s instanceof Player p) showInfo(s, p);
-            else s.sendMessage(text("Usage: /guest <approve|member|revoke|info|list|reload> [player]", NamedTextColor.YELLOW));
+            else s.sendMessage(text("Usage: /guest <gui|approve|member|revoke|info|list|reload> [player]", NamedTextColor.YELLOW));
             return true;
         }
         if (!s.hasPermission(GuestGuard.PERM_ADMIN)) {
@@ -38,6 +38,10 @@ public final class GuestCommand implements TabExecutor {
         }
 
         switch (sub) {
+            case "gui" -> {
+                if (s instanceof Player p) Menu.openMain(plugin, p);
+                else s.sendMessage(text("The menu can only be opened in-game.", NamedTextColor.RED));
+            }
             case "approve" -> {
                 OfflinePlayer t = find(s, args);
                 if (t == null) return true;
