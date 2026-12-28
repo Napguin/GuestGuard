@@ -14,6 +14,7 @@ import org.bukkit.entity.Wolf;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockDispenseEvent;
+import org.bukkit.event.block.TNTPrimeEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -252,5 +253,37 @@ class SecurityTest {
         var gson = GsonComponentSerializer.gson();
         assertTrue(gson.serialize(plugin.msg("admin-guest-join", "Guest_1")).contains("/guest approve Guest_1"));
         assertFalse(gson.serialize(plugin.msg("admin-guest-join", "x'><red>y")).contains("\"red\""));
+    }
+
+    // ---------------------------------------------------------------- Found with bots on a real server (1.3.0)
+
+    @Test
+    void guestsCannotTriggerSculkByStepping() {
+        for (Material m : new Material[]{Material.SCULK_SHRIEKER, Material.SCULK_SENSOR}) {
+            assertEquals(Event.Result.DENY, use(guest, Action.PHYSICAL, null, block(m)).useInteractedBlock());
+            assertNotEquals(Event.Result.DENY, use(member, Action.PHYSICAL, null, block(m)).useInteractedBlock());
+        }
+    }
+
+    @Test
+    void trialPlayersCannotLightExistingTnt() {
+        Block tnt = block(Material.TNT);
+        assertTrue(call(new TNTPrimeEvent(tnt, TNTPrimeEvent.PrimeCause.PLAYER, trial, null)).isCancelled());
+        assertFalse(call(new TNTPrimeEvent(tnt, TNTPrimeEvent.PrimeCause.PLAYER, member, null)).isCancelled());
+        assertFalse(call(new TNTPrimeEvent(tnt, TNTPrimeEvent.PrimeCause.REDSTONE, null, null)).isCancelled());
+    }
+
+    @Test
+    void projectileAndHungerSwitchesDecideWhichItemsGuestsCanUse() {
+        assertEquals(Event.Result.DENY, use(guest, Action.RIGHT_CLICK_AIR, Material.SNOWBALL, null).useItemInHand());
+        assertEquals(Event.Result.DENY, use(guest, Action.RIGHT_CLICK_AIR, Material.BREAD, null).useItemInHand());
+        plugin.getConfig().set("guest.projectiles", true);
+        plugin.getConfig().set("guest.no-hunger", false);
+        for (Material m : new Material[]{Material.SNOWBALL, Material.BREAD}) {
+            assertNotEquals(Event.Result.DENY, use(guest, Action.RIGHT_CLICK_AIR, m, null).useItemInHand());
+        }
+        for (Material m : new Material[]{Material.OAK_BOAT, Material.PIG_SPAWN_EGG, Material.CARROT}) {
+            assertEquals(Event.Result.DENY, use(guest, Action.RIGHT_CLICK_AIR, m, null).useItemInHand());
+        }
     }
 }

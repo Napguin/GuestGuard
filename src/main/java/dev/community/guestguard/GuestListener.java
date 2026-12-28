@@ -31,7 +31,9 @@ import org.bukkit.event.player.*;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
+import org.bukkit.inventory.ItemStack;
 
+import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -44,6 +46,14 @@ public final class GuestListener implements Listener {
     /** Commands that send text to others and therefore share the chat cooldown. */
     private static final Set<String> MESSAGE_COMMANDS = Set.of(
             "msg", "tell", "w", "whisper", "m", "t", "pm", "dm", "r", "reply", "me", "teammsg", "tm", "mail", "helpop");
+
+    private static final Set<Material> PROJECTILE_ITEMS = EnumSet.of(
+            Material.BOW, Material.CROSSBOW, Material.TRIDENT, Material.SNOWBALL, Material.EGG, Material.ENDER_PEARL,
+            Material.SPLASH_POTION, Material.LINGERING_POTION, Material.EXPERIENCE_BOTTLE, Material.WIND_CHARGE);
+
+    /** Food that would be planted when used on a block. */
+    private static final Set<Material> PLANTABLE_FOOD = EnumSet.of(
+            Material.CARROT, Material.POTATO, Material.SWEET_BERRIES, Material.GLOW_BERRIES);
 
     private final GuestGuard plugin;
     private final Map<UUID, Long> lastChat = new ConcurrentHashMap<>();
@@ -80,6 +90,14 @@ public final class GuestListener implements Listener {
             return cfg().getBoolean("guest.open-containers");
         }
         return false;
+    }
+
+    /** Items a guest may use: projectiles if they are switched on, food if guests get hungry. */
+    private boolean itemAllowed(ItemStack item) {
+        if (item == null) return false;
+        Material m = item.getType();
+        if (PROJECTILE_ITEMS.contains(m)) return cfg().getBoolean("guest.projectiles");
+        return m.isEdible() && !m.isBlock() && !PLANTABLE_FOOD.contains(m) && !cfg().getBoolean("guest.no-hunger");
     }
 
     // ---------------------------------------------------------------- Join / quit
@@ -145,7 +163,8 @@ public final class GuestListener implements Listener {
             Material m = b.getType();
             boolean trample = m == Material.FARMLAND || m == Material.TURTLE_EGG || m == Material.SNIFFER_EGG;
             boolean plate = Tag.PRESSURE_PLATES.isTagged(m) && !cfg().getBoolean("guest.allowed.pressure-plates");
-            if (trample || plate) e.setCancelled(true);
+            boolean sculk = m == Material.SCULK_SHRIEKER || m == Material.SCULK_SENSOR || m == Material.CALIBRATED_SCULK_SENSOR;
+            if (trample || plate || sculk) e.setCancelled(true);
             return;
         }
 
@@ -157,13 +176,13 @@ public final class GuestListener implements Listener {
         }
         if (e.getAction() == Action.RIGHT_CLICK_AIR) {
             // Clicking on water counts as air: boats, spawn eggs ...
-            e.setUseItemInHand(Event.Result.DENY);
+            if (!itemAllowed(e.getItem())) e.setUseItemInHand(Event.Result.DENY);
             return;
         }
 
         if (e.getAction() == Action.RIGHT_CLICK_BLOCK && b != null) {
             // Never use the held item on blocks (buckets, flint and steel, bone meal, spawn eggs ...)
-            e.setUseItemInHand(Event.Result.DENY);
+            if (!itemAllowed(e.getItem())) e.setUseItemInHand(Event.Result.DENY);
             if (!blockAllowed(b)) {
                 e.setUseInteractedBlock(Event.Result.DENY);
                 if (b.getType().isInteractable()) deny(p);
@@ -177,7 +196,7 @@ public final class GuestListener implements Listener {
         if (guest(e.getEntity())) e.setCancelled(true);
     }
 
-    /** Sculk sensors and shriekers don't hear guests, so they can't summon a warden. */
+    /** Sculk sensors and shriekers don't hear guests, so they can't summon a warden. Stepping on them: see onInteract. */
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onSculk(BlockReceiveGameEvent e) {
         if (guest(e.getEntity())) e.setCancelled(true);

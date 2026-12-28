@@ -24,6 +24,7 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.TNTPrimeEvent;
 import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
@@ -162,6 +163,16 @@ public final class TrialListener implements Listener {
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onDispense(BlockDispenseEvent e) {
         if (banned(e.getItem()) && plugin.isOwnedByTrial(e.getBlock())) e.setCancelled(true);
+    }
+
+    /** Lighting TNT that is already there: flint and steel, fire charges, burning arrows. */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onPrimeTnt(TNTPrimeEvent e) {
+        if (e.getPrimingEntity() == null || !plugin.bannedTrialItems().contains(Material.TNT)) return;
+        if (GuestGuard.sourceOf(e.getPrimingEntity()) instanceof Player p && plugin.isTrial(p)) {
+            e.setCancelled(true);
+            p.sendActionBar(plugin.msg("trial-banned-item", p.getName()));
+        }
     }
 
     /** Beds outside the overworld and respawn anchors outside the nether explode when used. */
